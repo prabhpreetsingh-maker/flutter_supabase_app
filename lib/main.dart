@@ -8,6 +8,9 @@ Future<void> main() async {
   await Supabase.initialize(
     url: 'https://fkdhcwjagjkiaekwdtel.supabase.co',
     anonKey: 'sb_publishable_uNpxPX9ycKNBKNLUuq-_cw_bzr5UKYh',
+    authOptions: FlutterAuthClientOptions(
+      authFlowType: AuthFlowType.pkce,
+    ),
   );
 
   runApp(const MyApp());
