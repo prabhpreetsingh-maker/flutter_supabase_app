@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'chat_page.dart';
@@ -36,11 +37,25 @@ class _InboxPageState extends State<InboxPage> {
   @override
   void initState() {
     super.initState();
+    final currentUserId = supabase.auth.currentUser!.id;
 
     _conversationsStream = supabase
-        .from('conversations')
+        .from('conversation_participants')
         .stream(primaryKey: ['id'])
-        .order('last_message_at', ascending: false);
+        .eq('user_id', currentUserId) // ✅ only MY rows
+        .map((rows) async {
+          final convIds = rows
+              .map((r) => r['conversation_id'] as String)
+              .toList();
+          if (convIds.isEmpty) return <Map<String, dynamic>>[];
+          final convs = await supabase
+              .from('conversations')
+              .select()
+              .inFilter('id', convIds)
+              .order('last_message_at', ascending: false);
+          return List<Map<String, dynamic>>.from(convs);
+        })
+        .asyncMap((future) => future); // flatten Future inside Stream
 
     _loadMyProfile();
   }
@@ -214,12 +229,10 @@ class _InboxPageState extends State<InboxPage> {
   }
 
   void _pushChat(String convId, Map<String, dynamic> otherUser) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ChatPage(conversationId: convId, otherUser: otherUser),
-      ),
-    );
+    context.push(
+      '/home/chat/$convId',
+      extra: otherUser,
+    ); // ← was Navigator.push
   }
 
   Color _hexToColor(String hex) =>
@@ -265,7 +278,10 @@ class _InboxPageState extends State<InboxPage> {
               child: Row(
                 children: [
                   GestureDetector(
-                    onTap: () => supabase.auth.signOut(),
+                    onTap: () async {
+                      await supabase.auth.signOut();
+                      if (mounted) context.go('/auth');
+                    },
                     child: Hero(
                       tag: 'my_profile_avatar',
                       child: CircleAvatar(
@@ -745,7 +761,7 @@ class _NewChatSheetState extends State<_NewChatSheet> {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => context.pop(),
                     icon: const Icon(
                       Icons.close,
                       color: _InboxPageState._textSecondary,

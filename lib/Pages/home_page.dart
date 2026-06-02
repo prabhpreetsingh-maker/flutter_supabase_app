@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_supabase_app/Pages/inbox_page.dart';
+import 'package:flutter_supabase_app/Services/notification_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class HomePage extends StatefulWidget {
@@ -19,6 +20,7 @@ class _HomePageState extends State<HomePage> {
         actions: [
           IconButton(
             onPressed: () async {
+              await NotificationService.clearToken();
               await supabase.auth.signOut();
             },
             icon: const Icon(Icons.logout),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_supabase_app/Pages/inbox_page.dart';
 import 'package:flutter_supabase_app/Pages/setup_profile_page.dart';
+import 'package:flutter_supabase_app/Services/notification_service.dart';
 import 'package:flutter_supabase_app/pages/start_page.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -17,6 +18,7 @@ class _AuthPageState extends State<AuthPage> {
   User? _user;
   bool _hasProfile = false;
   bool _checkingProfile = true;
+  bool _notificationInitialized = false;
 
   @override
   void initState() {
@@ -30,7 +32,7 @@ class _AuthPageState extends State<AuthPage> {
           .from('profiles')
           .select()
           .eq('id', userId)
-          .maybeSingle(); // ✅ returns null if not found, no error
+          .maybeSingle();
 
       setState(() {
         _hasProfile = data != null;
@@ -54,9 +56,14 @@ class _AuthPageState extends State<AuthPage> {
       setState(() => _checkingProfile = false);
     }
 
-    // Listen for future auth changes (login / logout / email confirm)
     supabase.auth.onAuthStateChange.listen((event) async {
       final user = event.session?.user;
+
+      if (event.event == AuthChangeEvent.signedOut) {
+        _notificationInitialized = false;
+        await NotificationService.clearToken();
+      }
+
       setState(() {
         _user = user;
         _checkingProfile = user != null;
@@ -68,9 +75,16 @@ class _AuthPageState extends State<AuthPage> {
     });
   }
 
+  void _initNotificationsOnce() {
+    if (_notificationInitialized) return;
+    _notificationInitialized = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) NotificationService.initialize(context);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Still checking — show a loader
     if (_checkingProfile) {
       return const Scaffold(
         backgroundColor: Colors.white,
@@ -78,20 +92,16 @@ class _AuthPageState extends State<AuthPage> {
       );
     }
 
-    // Not logged in
-    if (_user == null) return const StartPage();
+    if (_user == null) return StartPage();
 
-    // Logged in but no profile yet → ask for username
     if (!_hasProfile) {
       return SetupProfilePage(
-        // Callback so AuthPage knows profile is done
-        onProfileCreated: () {
-          setState(() => _hasProfile = true);
-        },
+        onProfileCreated: () => setState(() => _hasProfile = true),
       );
     }
 
-    // Logged in + profile exists → go to chat
+    _initNotificationsOnce();
+
     return const InboxPage();
   }
 }

@@ -171,23 +171,12 @@ class _StartPageState extends State<StartPage> {
                   children: [
                     // Logo
                     Center(
-                      child: Container(
-                        width: 92,
-                        height: 92,
-                        decoration: BoxDecoration(
-                          color: _primary.withValues(alpha:0.1),
-                          borderRadius: BorderRadius.circular(28),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(18),
-                          child: Image.network(
-                            'https://seeklogo.com/images/S/supabase-logo-DCC676FFE2-seeklogo.com.png',
-                          ),
-                        ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Image.asset('assets/images/splash.png',height: 150 ),
                       ),
                     ),
         
-                    const SizedBox(height: 28),
         
                     // Title
                     const Text(
