@@ -2,7 +2,7 @@
 import 'dart:io';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart'; // ← added
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 @pragma('vm:entry-point')
@@ -15,6 +15,7 @@ class NotificationService {
   static final SupabaseClient _supabase = Supabase.instance.client;
 
   static Future<void> initialize(BuildContext context) async {
+     debugPrint('🔥 NotificationService initialized');
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
     final settings = await _messaging.requestPermission(
@@ -28,6 +29,8 @@ class NotificationService {
     _messaging.onTokenRefresh.listen(_updateToken);
 
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      debugPrint('🔥 onMessageOpenedApp fired');
+      debugPrint('🔥 data: ${message.data}');
       if (context.mounted) _handleMessageTap(message, context);
     });
 
@@ -72,86 +75,9 @@ class NotificationService {
   }
 
   static void _handleMessageTap(RemoteMessage message, BuildContext context) {
-    debugPrint('message ${message.data}');
     final conversationId = message.data['conversation_id'];
     if (conversationId == null || !context.mounted) return;
-
-    // Go to /home and clear the stack, then push into the chat if we have
-    // enough data — otherwise just land on inbox so the user can tap in.
-    context.go('/home');
-
-    final senderId = message.data['sender_id'];
-    final senderName = message.data['sender_name']; // include in FCM payload
-    if (senderId != null && senderName != null) {
-      context.push(
-        '/home/chat/$conversationId',
-        extra: {'id': senderId, 'username': senderName},
-      );
-    }
-  }
-
-  static void _showInAppBanner(RemoteMessage message, BuildContext context) {
-    final notification = message.notification;
-    if (notification == null || !context.mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: const BoxDecoration(
-                color: Color(0xFF6C63FF),
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: Text(
-                  (notification.title ?? '?')[0].toUpperCase(),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    notification.title ?? '',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    notification.body ?? '',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFFCCCCDD),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        backgroundColor: const Color(0xFF1A1A2E),
-        duration: const Duration(seconds: 4),
-      ),
-    );
+    debugPrint('Navigating to /home/chat/$conversationId');
+    context.push('/home/chat/$conversationId');
   }
 }

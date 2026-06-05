@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_supabase_app/Pages/inbox_page.dart';
 import 'package:flutter_supabase_app/Pages/setup_profile_page.dart';
 import 'package:flutter_supabase_app/Services/notification_service.dart';
+import 'package:flutter_supabase_app/Services/presence_service.dart';
 import 'package:flutter_supabase_app/pages/start_page.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -62,6 +63,7 @@ class _AuthPageState extends State<AuthPage> {
       if (event.event == AuthChangeEvent.signedOut) {
         _notificationInitialized = false;
         await NotificationService.clearToken();
+        await PresenceService.leave();
       }
 
       setState(() {
@@ -81,6 +83,7 @@ class _AuthPageState extends State<AuthPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) NotificationService.initialize(context);
     });
+    PresenceService.enter(); 
   }
 
   @override

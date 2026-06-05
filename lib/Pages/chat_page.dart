@@ -1,8 +1,8 @@
-import 'dart:convert';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_supabase_app/Services/presence_service.dart';
+import 'package:flutter_supabase_app/utils/debouncer.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -31,6 +31,9 @@ class _ChatPageState extends State<ChatPage> {
   bool _isTyping = false;
   Map<String, dynamic>? _myProfile;
 
+  final _typingDebouncer = Debouncer(delay: const Duration(milliseconds: 400));
+  bool _iAmTypingInSupabase = false;
+
   @override
   void initState() {
     super.initState();
@@ -45,10 +48,19 @@ class _ChatPageState extends State<ChatPage> {
         });
 
     _loadMyProfile();
+    _resetUnreadCount();
 
     _messageController.addListener(() {
       final typing = _messageController.text.trim().isNotEmpty;
       if (typing != _isTyping) setState(() => _isTyping = typing);
+
+      if (typing) {
+        _setTyping(true);
+        _typingDebouncer.run(() => _setTyping(false));
+      } else {
+        _typingDebouncer.cancel();
+        _setTyping(false);
+      }
     });
   }
 
@@ -57,7 +69,36 @@ class _ChatPageState extends State<ChatPage> {
     _messageController.dispose();
     _scrollController.dispose();
     _focusNode.dispose();
+    _typingDebouncer.dispose();
+    _setTyping(false);
     super.dispose();
+  }
+
+  Future<void> _setTyping(bool isTyping) async {
+    if (_iAmTypingInSupabase == isTyping) return;
+    _iAmTypingInSupabase = isTyping;
+
+    final myId = supabase.auth.currentUser!.id;
+    await supabase
+        .from('conversations')
+        .update({'typing_user_id': isTyping ? myId : null})
+        .eq('id', widget.conversationId);
+  }
+
+  Future<void> _resetUnreadCount() async {
+    final myId = supabase.auth.currentUser!.id;
+
+    await supabase
+        .from('conversations')
+        .update({'unread_count': 0})
+        .eq('id', widget.conversationId);
+
+    await supabase
+        .from('messages')
+        .update({'is_read': true})
+        .eq('conversation_id', widget.conversationId)
+        .neq('user_id', myId)
+        .eq('is_read', false);
   }
 
   Future<void> _loadMyProfile() async {
@@ -102,6 +143,9 @@ class _ChatPageState extends State<ChatPage> {
           'last_message_at': DateTime.now().toIso8601String(),
         })
         .eq('id', widget.conversationId);
+
+    _typingDebouncer.cancel();
+    _setTyping(false);
 
     _scrollToBottom();
   }
@@ -281,17 +325,29 @@ class _ChatPageState extends State<ChatPage> {
                                 Positioned(
                                   right: 0,
                                   bottom: 1,
-                                  child: Container(
-                                    width: 12,
-                                    height: 12,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF22C55E),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.white,
-                                        width: 2,
-                                      ),
-                                    ),
+                                  child: StreamBuilder<Set<String>>(
+                                    stream: PresenceService.onlineUsersStream(),
+                                    builder: (context, snap) {
+                                      final isOnline =
+                                          snap.data?.contains(
+                                            widget.otherUser['id'] as String,
+                                          ) ??
+                                          false;
+                                      return Container(
+                                        width: 12,
+                                        height: 12,
+                                        decoration: BoxDecoration(
+                                          color: isOnline
+                                              ? const Color(0xFF22C55E)
+                                              : const Color(0xFFBBBBBB),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 2,
+                                          ),
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
                               ],
@@ -319,13 +375,68 @@ class _ChatPageState extends State<ChatPage> {
 
                                 const SizedBox(height: 2),
 
-                                const Text(
-                                  'Active now',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Color(0xFF7B7B93),
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                                StreamBuilder<List<Map<String, dynamic>>>(
+                                  stream: supabase
+                                      .from('conversations')
+                                      .stream(primaryKey: ['id'])
+                                      .eq('id', widget.conversationId),
+                                  builder: (context, snap) {
+                                    final myId = supabase.auth.currentUser!.id;
+                                    final typingUserId =
+                                        snap
+                                                .data
+                                                ?.firstOrNull?['typing_user_id']
+                                            as String?;
+                                    final otherIsTyping =
+                                        typingUserId != null &&
+                                        typingUserId != myId;
+
+                                    if (otherIsTyping) {
+                                      return AnimatedSwitcher(
+                                        duration: const Duration(
+                                          milliseconds: 200,
+                                        ),
+                                        child: Text(
+                                          'Typing...',
+                                          key: const ValueKey('typing'),
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: Color(0xFF6C63FF),
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      );
+                                    }
+
+                                    // Show presence when not typing
+                                    return StreamBuilder<Set<String>>(
+                                      stream:
+                                          PresenceService.onlineUsersStream(),
+                                      builder: (context, presenceSnap) {
+                                        final isOnline =
+                                            presenceSnap.data?.contains(
+                                              widget.otherUser['id'] as String,
+                                            ) ??
+                                            false;
+                                        return AnimatedSwitcher(
+                                          duration: const Duration(
+                                            milliseconds: 300,
+                                          ),
+                                          child: Text(
+                                            isOnline ? 'Active now' : 'Offline',
+                                            key: ValueKey(isOnline),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: isOnline
+                                                  ? const Color(0xFF22C55E)
+                                                  : const Color(0xFF7B7B93),
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    );
+                                  },
                                 ),
                               ],
                             ),
@@ -383,9 +494,10 @@ class _ChatPageState extends State<ChatPage> {
 
                   final grouped = _groupMessages(messages);
 
-                  WidgetsBinding.instance.addPostFrameCallback(
-                    (_) => _scrollToBottom(),
-                  );
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    _scrollToBottom();
+                    _resetUnreadCount();
+                  });
 
                   return ListView.builder(
                     controller: _scrollController,
@@ -859,10 +971,14 @@ class _MessageBubble extends StatelessWidget {
                           ),
                           if (isMe) ...[
                             const SizedBox(width: 3),
-                            const Icon(
-                              CupertinoIcons.check_mark_circled_solid,
+                            Icon(
+                              message['is_read'] == true
+                                  ? CupertinoIcons.check_mark_circled_solid
+                                  : CupertinoIcons.check_mark_circled,
                               size: 12,
-                              color: Color(0xFF007AFF),
+                              color: message['is_read'] == true
+                                  ? const Color(0xFF6C63FF)
+                                  : const Color(0xFFB0B0B0),
                             ),
                           ],
                         ],

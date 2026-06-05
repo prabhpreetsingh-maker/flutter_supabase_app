@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_supabase_app/Services/presence_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -16,7 +17,8 @@ class _InboxPageState extends State<InboxPage> {
 
   final Map<String, Map<String, dynamic>> _profileCache = {};
 
-  late final Stream<List<Map<String, dynamic>>> _conversationsStream;
+  Stream<List<Map<String, dynamic>>> _conversationsStream =
+      const Stream.empty();
 
   final TextEditingController _searchController = TextEditingController();
 
@@ -37,27 +39,35 @@ class _InboxPageState extends State<InboxPage> {
   @override
   void initState() {
     super.initState();
+    _conversationsStream = const Stream.empty();
+    _loadMyProfile();
+    _initStream();
+  }
+
+  Future<void> _initStream() async {
     final currentUserId = supabase.auth.currentUser!.id;
 
-    _conversationsStream = supabase
+    final participantRows = await supabase
         .from('conversation_participants')
-        .stream(primaryKey: ['id'])
-        .eq('user_id', currentUserId) // ✅ only MY rows
-        .map((rows) async {
-          final convIds = rows
-              .map((r) => r['conversation_id'] as String)
-              .toList();
-          if (convIds.isEmpty) return <Map<String, dynamic>>[];
-          final convs = await supabase
-              .from('conversations')
-              .select()
-              .inFilter('id', convIds)
-              .order('last_message_at', ascending: false);
-          return List<Map<String, dynamic>>.from(convs);
-        })
-        .asyncMap((future) => future); // flatten Future inside Stream
+        .select('conversation_id')
+        .eq('user_id', currentUserId);
 
-    _loadMyProfile();
+    final convIds = (participantRows as List)
+        .map((r) => r['conversation_id'] as String)
+        .toList();
+
+    if (!mounted) return;
+
+    if (convIds.isEmpty) return;
+
+    setState(() {
+      _conversationsStream = supabase
+          .from('conversations')
+          .stream(primaryKey: ['id'])
+          .inFilter('id', convIds)
+          .order('last_message_at', ascending: false)
+          .map((data) => List<Map<String, dynamic>>.from(data));
+    });
   }
 
   @override
@@ -279,6 +289,7 @@ class _InboxPageState extends State<InboxPage> {
                 children: [
                   GestureDetector(
                     onTap: () async {
+                      await PresenceService.leave();
                       await supabase.auth.signOut();
                       if (mounted) context.go('/auth');
                     },
@@ -440,6 +451,7 @@ class _InboxPageState extends State<InboxPage> {
                               color: color,
                               time: time,
                               onTap: () => _pushChat(conv['id'], otherUser),
+                              currentUserId: supabase.auth.currentUser!.id,
                             );
                           },
                         );
@@ -464,6 +476,7 @@ class _ConversationTile extends StatelessWidget {
   final Color color;
   final String time;
   final VoidCallback onTap;
+  final String currentUserId;
 
   const _ConversationTile({
     required this.conv,
@@ -471,12 +484,14 @@ class _ConversationTile extends StatelessWidget {
     required this.color,
     required this.time,
     required this.onTap,
+    required this.currentUserId,
   });
 
   @override
   Widget build(BuildContext context) {
     final unreadCount = conv['unread_count'] ?? 0;
-    final isTyping = conv['is_typing'] ?? false;
+    final typingUserId = conv['typing_user_id'] as String?;
+    final isTyping = typingUserId != null && typingUserId != currentUserId;
     final hasUnread = unreadCount > 0;
 
     return Dismissible(
